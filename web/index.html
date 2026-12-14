@@ -36,7 +36,7 @@ header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var
 #banner b{color:var(--bad)} #banner code{font-family:var(--mono);background:var(--panel);padding:1px 6px;border-radius:4px}
 main{flex:1;display:flex;min-height:0;gap:0}
 #listWrap{flex:1;overflow:auto;min-width:0}
-#detail{display:none;width:56%;min-width:420px;border-left:1px solid var(--line);background:var(--panel);flex-direction:column;min-height:0}
+#detail{display:none;width:50%;min-width:420px;border-left:1px solid var(--line);background:var(--panel);flex-direction:column;min-height:0}
 body.has-detail #detail{display:flex}
 table{width:100%;border-collapse:collapse;background:var(--panel)}
 thead th{position:sticky;top:0;z-index:1;background:var(--panel2);text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -47,9 +47,9 @@ tbody tr.row.sel{background:var(--accent-weak)}
 tr.grp td{background:var(--panel2);font-weight:600;padding:6px 10px;cursor:pointer;user-select:none}
 tr.grp .caret{display:inline-block;width:14px;color:var(--muted)}
 tr.grp .sub{font-weight:400;margin-left:10px}
-.name{font-weight:600;word-break:break-all}
+.name{font-weight:600;overflow-wrap:anywhere}
 .svc{color:var(--muted);font-size:12px}
-.img{font-family:var(--mono);font-size:12px;word-break:break-all}
+.img{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere;min-width:110px}
 .st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .sdot{width:9px;height:9px;border-radius:50%;background:var(--idle);flex:none}
 .s-running .sdot{background:var(--ok)} .s-restarting .sdot,.s-paused .sdot{background:var(--warn)} .s-dead .sdot{background:var(--bad)}
@@ -58,6 +58,7 @@ tr.grp .sub{font-weight:400;margin-left:10px}
 .b-idle{background:var(--panel2);color:var(--muted);border-color:var(--line)}
 .ports a,.ports span{font-family:var(--mono);font-size:12px;display:inline-block;margin-right:6px;white-space:nowrap}
 .ports a{color:var(--accent);text-decoration:none} .ports a:hover{text-decoration:underline}
+body.nostats .c-stats{display:none}
 .num{font-family:var(--mono);font-size:12px;text-align:right;white-space:nowrap}
 .acts{white-space:nowrap;text-align:right}
 .ib{border:1px solid var(--line);background:var(--panel);border-radius:6px;width:28px;height:26px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;padding:0;margin-left:3px}
@@ -322,7 +323,7 @@ function renderList() {
   const all = S.list;
   const vis = all.filter(c => matches(c, q) && (!S.running || c.state === "running"));
   const tb = $("rows"); tb.replaceChildren();
-  document.querySelectorAll(".c-stats").forEach(e => e.style.display = S.showStats ? "" : "none");
+  document.body.classList.toggle("nostats", !S.showStats);
   $("count").textContent = S.down ? "" : t("nContainers", { n: all.length, r: all.filter(c => c.state === "running").length });
   if (!vis.length) { $("empty").style.display = S.down ? "none" : ""; $("empty").textContent = all.length ? t("noMatch") : t("noContainers"); }
   else $("empty").style.display = "none";
@@ -337,7 +338,7 @@ function renderList() {
       const run = cs.filter(c => c.state === "running").length;
       const wd = k && cs[0].compose.workingDir;
       tb.append(h("tr", { class: "grp", onclick: () => { open ? S.collapsed.add(k) : S.collapsed.delete(k); localStorage.setItem("wdv.collapsed", JSON.stringify([...S.collapsed])); renderList(); } },
-        h("td", { colspan: cols + 2 }, h("span", { class: "caret" }, open ? "▾" : "▸"), k || t("standalone"),
+        h("td", { colspan: cols }, h("span", { class: "caret" }, open ? "▾" : "▸"), k || t("standalone"),
           h("span", { class: "sub muted" }, `${run}/${cs.length}`), wd ? h("span", { class: "sub muted mono" }, wd) : null)));
       if (open) for (const c of cs) tb.append(row(c));
     }
@@ -376,7 +377,7 @@ function showDown(msg) {
   const b = $("banner"); b.style.display = "block";
   const sock = (S.engine && S.engine.socket) || "/var/run/docker.sock";
   const parts = (I18N[LANG].downHelp).split(/(\{s\}|\{cmd\})/).map(p => p === "{s}" ? h("code", null, sock) : p === "{cmd}" ? h("code", null, "sudo service docker start") : p);
-  b.replaceChildren(h("b", null, t("downTitle")), h("div", null, parts), msg ? h("div", { class: "muted mono" }, msg) : null);
+  b.replaceChildren(...[h("b", null, t("downTitle")), h("div", null, parts), msg && h("div", { class: "muted mono" }, msg)].filter(Boolean));
   $("engine").className = "pill down"; $("engineText").textContent = t("engineDown");
 }
 
@@ -395,7 +396,7 @@ function select(name, tab) {
 function renderHeader() {
   const c = current(); if (!S.sel) return;
   $("dName").textContent = S.sel;
-  const st = $("dState"); st.className = "st s-" + (c ? c.state : "dead"); st.replaceChildren(h("span", { class: "sdot" }), c ? stateBadge(c) : null, c ? healthBadge(c.health) : null);
+  const st = $("dState"); st.className = "st s-" + (c ? c.state : "dead"); st.replaceChildren(...[h("span", { class: "sdot" }), c && stateBadge(c), c && healthBadge(c.health)].filter(Boolean));
   const run = c && (c.state === "running" || c.state === "restarting" || c.state === "paused");
   $("bStart").disabled = !c || run; $("bStop").disabled = !c || !run; $("bRestart").disabled = !c || !run;
   if (S.tab === "info") renderInfo();
@@ -503,7 +504,7 @@ async function loadSource() {
   }
   for (const r of s.repos) {
     if (!r.ok) { repoSec.append(h("div", { class: "card" }, kv([[t("root"), h("span", { class: "mono" }, r.root)], [t("notFound"), h("span", { class: "unk" }, t("gitErr") + ": " + r.error)]]))); continue; }
-    const dirty = r.dirty == null ? h("span", { class: "unk" }, t("notFound")) : r.dirty ? h("span", { class: "badge b-warn" }, t("dirty", { n: r.changes })) : h("span", { class: "badge b-ok" }, t("clean"));
+    const dirty = r.dirty == null ? h("span", { class: "unk" }, t("notFound") + (r.dirtyError ? " — " + r.dirtyError : "")) : r.dirty ? h("span", { class: "badge b-warn" }, t("dirty", { n: r.changes })) : h("span", { class: "badge b-ok" }, t("clean"));
     repoSec.append(h("div", { class: "card" }, kv([
       [t("root"), h("span", { class: "mono" }, r.root)],
       [t("remote"), r.remotes.length ? h("div", null, r.remotes.map(x => h("div", { class: "mono" }, h("span", { class: "chip" }, x.name), x.url))) : h("span", { class: "muted" }, t("noRemote"))],

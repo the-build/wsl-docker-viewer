@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -49,6 +50,7 @@ type RepoInfo struct {
 	Subject  string   `json:"subject,omitempty"`
 	Date     string   `json:"date,omitempty"`
 	Dirty    *bool    `json:"dirty"` // nil: could not determine
+	DirtyErr string   `json:"dirtyError,omitempty"`
 	Changes  int      `json:"changes"`
 	Sources  []string `json:"sources"` // which candidates led here
 }
@@ -108,7 +110,7 @@ func redactURL(s string) string {
 // Probe reads the repository state, cached for a short time.
 func (rp *RepoProber) Probe(root string) RepoInfo {
 	rp.mu.Lock()
-	if e, ok := rp.cache[root]; ok && time.Since(e.at) < 15*time.Second {
+	if e, ok := rp.cache[root]; ok && time.Since(e.at) < 30*time.Second {
 		rp.mu.Unlock()
 		return e.info
 	}
@@ -145,7 +147,16 @@ func (rp *RepoProber) Probe(root string) RepoInfo {
 				info.Head, info.Subject, info.Date = f[0], f[1], f[2]
 			}
 		}
-		if out, err := rp.run(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=normal"); err == nil {
+		// status can be slow on big trees or /mnt/c; give it its own budget.
+		sctx, scancel := context.WithTimeout(context.Background(), 30*time.Second)
+		out, err := rp.run(sctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=normal")
+		scancel()
+		if err != nil {
+			info.DirtyErr = err.Error()
+			if errors.Is(sctx.Err(), context.DeadlineExceeded) {
+				info.DirtyErr = "git status timed out (30s)"
+			}
+		} else {
 			n := 0
 			for _, e := range strings.Split(out, "\x00") {
 				if len(e) > 3 {
