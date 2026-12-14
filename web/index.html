@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WSL Docker Viewer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='5' width='14' height='9' rx='2' fill='%231d63ed'/%3E%3Crect x='3' y='2' width='4' height='3' fill='%231d63ed'/%3E%3Crect x='9' y='2' width='4' height='3' fill='%231d63ed'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f4f6f9;--panel:#fff;--panel2:#f8fafc;--line:#e3e8ef;--text:#17202c;--muted:#64748b;
+  --accent:#1d63ed;--accent-weak:#e8effd;--ok:#16a34a;--ok-weak:#e7f6ec;--warn:#d97706;--warn-weak:#fdf3e2;
+  --bad:#dc2626;--bad-weak:#fdeaea;--idle:#94a3b8;--log-bg:#0f1720;--log-text:#d6dde6;--log-err:#ff8a8a;--log-ts:#7d8da1;
+  --mark:#fde68a;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0d1117;--panel:#151b23;--panel2:#1b222c;--line:#273140;--text:#e6edf3;--muted:#8b98a9;
+  --accent:#4c8dff;--accent-weak:#1b2a44;--ok:#3fb950;--ok-weak:#16291c;--warn:#e3a33b;--warn-weak:#2e2412;
+  --bad:#f26d6d;--bad-weak:#341a1c;--idle:#6b7686;--log-bg:#0a0e13;--mark:#8a6d12;
+}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:13px/1.45 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column}
+button,input,select{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font-weight:650;font-size:15px;white-space:nowrap}
+.brand svg{width:22px;height:22px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:var(--idle)}
+.pill.up .dot{background:var(--ok)} .pill.down .dot{background:var(--bad)}
+.grow{flex:1}
+.search{min-width:200px;max-width:320px;flex:1;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
+.toggle{display:inline-flex;align-items:center;gap:5px;cursor:pointer;user-select:none;color:var(--muted);white-space:nowrap}
+.toggle input{accent-color:var(--accent);margin:0}
+.muted{color:var(--muted)}
+#banner{display:none;margin:12px 16px 0;padding:12px 14px;border-radius:8px;background:var(--bad-weak);border:1px solid var(--bad);color:var(--text)}
+#banner b{color:var(--bad)} #banner code{font-family:var(--mono);background:var(--panel);padding:1px 6px;border-radius:4px}
+main{flex:1;display:flex;min-height:0;gap:0}
+#listWrap{flex:1;overflow:auto;min-width:0}
+#detail{display:none;width:56%;min-width:420px;border-left:1px solid var(--line);background:var(--panel);flex-direction:column;min-height:0}
+body.has-detail #detail{display:flex}
+table{width:100%;border-collapse:collapse;background:var(--panel)}
+thead th{position:sticky;top:0;z-index:1;background:var(--panel2);text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr.row{cursor:pointer}
+tbody tr.row:hover{background:var(--panel2)}
+tbody tr.row.sel{background:var(--accent-weak)}
+tr.grp td{background:var(--panel2);font-weight:600;padding:6px 10px;cursor:pointer;user-select:none}
+tr.grp .caret{display:inline-block;width:14px;color:var(--muted)}
+tr.grp .sub{font-weight:400;margin-left:10px}
+.name{font-weight:600;word-break:break-all}
+.svc{color:var(--muted);font-size:12px}
+.img{font-family:var(--mono);font-size:12px;word-break:break-all}
+.st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sdot{width:9px;height:9px;border-radius:50%;background:var(--idle);flex:none}
+.s-running .sdot{background:var(--ok)} .s-restarting .sdot,.s-paused .sdot{background:var(--warn)} .s-dead .sdot{background:var(--bad)}
+.badge{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;line-height:18px;border:1px solid transparent;white-space:nowrap}
+.b-ok{background:var(--ok-weak);color:var(--ok)} .b-warn{background:var(--warn-weak);color:var(--warn)} .b-bad{background:var(--bad-weak);color:var(--bad)}
+.b-idle{background:var(--panel2);color:var(--muted);border-color:var(--line)}
+.ports a,.ports span{font-family:var(--mono);font-size:12px;display:inline-block;margin-right:6px;white-space:nowrap}
+.ports a{color:var(--accent);text-decoration:none} .ports a:hover{text-decoration:underline}
+.num{font-family:var(--mono);font-size:12px;text-align:right;white-space:nowrap}
+.acts{white-space:nowrap;text-align:right}
+.ib{border:1px solid var(--line);background:var(--panel);border-radius:6px;width:28px;height:26px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;padding:0;margin-left:3px}
+.ib:hover:not(:disabled){color:var(--accent);border-color:var(--accent)}
+.ib:disabled{opacity:.35;cursor:default}
+.ib svg{width:14px;height:14px}
+.empty{padding:40px;text-align:center;color:var(--muted)}
+/* detail */
+.dh{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.dh .title{font-weight:650;font-size:15px;word-break:break-all}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:4px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn svg{width:13px;height:13px}
+.tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line)}
+.tab{border:0;background:none;padding:9px 12px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+.pane{display:none;flex:1;min-height:0;flex-direction:column}
+.pane.on{display:flex}
+.lt{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel2)}
+.lt select,.lt input[type=search]{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.lt input[type=search]{flex:1;min-width:140px}
+.live{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.live .dot{width:7px;height:7px;border-radius:50%;background:var(--idle)}
+.live.on .dot{background:var(--ok);box-shadow:0 0 0 3px var(--ok-weak)}
+#logs{flex:1;overflow:auto;background:var(--log-bg);color:var(--log-text);font:12px/1.5 var(--mono);padding:6px 0;min-height:0}
+#logs .l{padding:0 12px;white-space:pre;tab-size:4}
+#logs.wrap .l{white-space:pre-wrap;word-break:break-all}
+#logs .l.e{color:var(--log-err)}
+#logs .ts{color:var(--log-ts);margin-right:10px;user-select:none;display:none}
+#logs.showts .ts{display:inline}
+#logs mark{background:var(--mark);color:#111;border-radius:2px}
+#logs .sys{color:var(--log-ts);font-style:italic;padding:2px 12px}
+.scroll{overflow:auto;flex:1;padding:14px;min-height:0}
+.sec{margin-bottom:18px}
+.sec h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;background:var(--panel)}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;align-items:baseline}
+.kv .k{color:var(--muted);white-space:nowrap}
+.kv .v{word-break:break-all}
+.mono{font-family:var(--mono);font-size:12px}
+.unk{color:var(--warn);font-weight:600}
+.chip{display:inline-block;padding:0 7px;margin:0 4px 2px 0;border-radius:4px;background:var(--panel2);border:1px solid var(--line);font-size:11px;color:var(--muted)}
+table.mini{background:none}
+table.mini td,table.mini th{padding:5px 8px;font-size:12px}
+table.mini th{position:static}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.on{opacity:.95}
+@media (max-width:1000px){main{flex-direction:column}#detail{width:auto;min-width:0;border-left:0;border-top:1px solid var(--line);height:60%}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--accent)"><rect x="2" y="9" width="20" height="11" rx="2.5"/><path d="M6 9V5h4v4M14 9V5h4v4"/></svg>
+    <span>WSL Docker Viewer</span>
+  </div>
+  <span id="engine" class="pill"><span class="dot"></span><span id="engineText">…</span></span>
+  <input id="q" class="search" type="search" autocomplete="off">
+  <label class="toggle"><input type="checkbox" id="optGroup"><span data-t="group"></span></label>
+  <label class="toggle"><input type="checkbox" id="optRunning"><span data-t="runningOnly"></span></label>
+  <label class="toggle"><input type="checkbox" id="optStats"><span data-t="stats"></span></label>
+  <span class="grow"></span>
+  <span id="count" class="muted"></span>
+</header>
+<div id="banner"></div>
+<main>
+  <div id="listWrap">
+    <table>
+      <thead><tr>
+        <th data-t="colName"></th><th data-t="colImage"></th><th data-t="colStatus"></th><th data-t="colStarted"></th>
+        <th data-t="colPorts"></th><th class="num c-stats" data-t="colCPU"></th><th class="num c-stats" data-t="colMem"></th><th></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div id="empty" class="empty" style="display:none"></div>
+  </div>
+  <section id="detail">
+    <div class="dh">
+      <span id="dState" class="st"><span class="sdot"></span></span>
+      <span id="dName" class="title"></span>
+      <span class="grow"></span>
+      <button class="btn" id="bStart"></button>
+      <button class="btn" id="bStop"></button>
+      <button class="btn" id="bRestart"></button>
+      <button class="ib" id="bClose" title="close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="tabs">
+      <button class="tab" data-tab="logs" data-t="tabLogs"></button>
+      <button class="tab" data-tab="source" data-t="tabSource"></button>
+      <button class="tab" data-tab="info" data-t="tabInfo"></button>
+    </div>
+    <div class="pane" id="p-logs">
+      <div class="lt">
+        <label class="toggle"><span data-t="tail"></span>
+          <select id="lTail"><option>100</option><option selected>500</option><option>1000</option><option>5000</option><option value="all"></option></select></label>
+        <label class="toggle"><input type="checkbox" id="lFollow" checked><span data-t="follow"></span></label>
+        <label class="toggle"><input type="checkbox" id="lTs"><span data-t="timestamps"></span></label>
+        <label class="toggle"><input type="checkbox" id="lWrap"><span data-t="wrap"></span></label>
+        <input type="search" id="lFilter" autocomplete="off">
+        <span id="lCount" class="muted"></span>
+        <span id="lLive" class="live"><span class="dot"></span><span></span></span>
+        <button class="btn" id="lBottom" data-t="bottom"></button>
+        <button class="btn" id="lClear" data-t="clear"></button>
+      </div>
+      <div id="logs"></div>
+    </div>
+    <div class="pane" id="p-source"><div class="scroll" id="srcBody"></div></div>
+    <div class="pane" id="p-info"><div class="scroll" id="infoBody"></div></div>
+  </section>
+</main>
+<div id="toast" class="toast"></div>
+<script>
+"use strict";
+const I18N = {
+  en: {
+    search:"Filter by name, image, project…", group:"Group by Compose", runningOnly:"Running only", stats:"CPU / memory",
+    colName:"Name", colImage:"Image", colStatus:"Status", colStarted:"Started", colPorts:"Ports", colCPU:"CPU", colMem:"Memory",
+    start:"Start", stop:"Stop", restart:"Restart", tabLogs:"Logs", tabSource:"Source", tabInfo:"Details",
+    tail:"Tail", all:"all", follow:"Follow", timestamps:"Timestamps", wrap:"Wrap", filterLogs:"Filter lines…", bottom:"Bottom", clear:"Clear",
+    live:"live", ended:"stream ended", connecting:"connecting…", lines:"lines",
+    engineUp:"Docker {v} · {os}/{arch}", engineDown:"Engine not reachable",
+    downTitle:"The Docker engine is not running (or the socket is not accessible).",
+    downHelp:"Socket: {s}. Start it in WSL with {cmd}, or check that your user is in the docker group.",
+    standalone:"Standalone containers", nContainers:"{n} containers · {r} running", noMatch:"No containers match.", noContainers:"No containers.",
+    confirmStop:"Stop {n}?", confirmRestart:"Restart {n}?", done:"{a}: {n}", unchanged:"{n} was already in that state",
+    repos:"Git repositories", notFound:"Not determined", notFoundWhy:"No .git found walking up from any of the paths below.", noPaths:"Not determined — the container has no Compose working directory and no bind mounts to start from.",
+    root:"Repository", remote:"Remote", noRemote:"(no remote configured)", branch:"Branch", detached:"detached HEAD", head:"HEAD", changes:"Working tree",
+    dirty:"modified ({n})", clean:"clean", via:"Found via", gitErr:"git could not read it",
+    compose:"Compose", project:"Project", service:"Service", workdir:"Working dir", configFiles:"Config files",
+    paths:"Paths checked", kind:"Kind", path:"Path", inContainer:"→ container", exists:"Exists", repo:"Repository", none:"none", yes:"yes", no:"no", noAccess:"missing / no access",
+    image:"Image", imageLabels:"Image source labels", noLabels:"No source labels on the image.", tags:"Tags", id:"ID", created:"Created",
+    started:"Started", finished:"Finished", exit:"Exit code", restarts:"Restarts", mounts:"Mounts", labels:"Labels", ports:"Ports", noneShort:"—",
+    ago:"{t} ago", s:"{n}s", m:"{n}m", h:"{n}h", d:"{n}d", loading:"Loading…", refresh:"Refresh",
+  },
+  ko: {
+    search:"이름·이미지·프로젝트로 거르기…", group:"Compose 그룹", runningOnly:"실행 중만", stats:"CPU·메모리",
+    colName:"이름", colImage:"이미지", colStatus:"상태", colStarted:"시작", colPorts:"포트", colCPU:"CPU", colMem:"메모리",
+    start:"시작", stop:"정지", restart:"재시작", tabLogs:"로그", tabSource:"저장소", tabInfo:"상세",
+    tail:"마지막", all:"전체", follow:"실시간", timestamps:"타임스탬프", wrap:"줄바꿈", filterLogs:"로그 검색…", bottom:"맨 아래", clear:"지우기",
+    live:"실시간", ended:"스트림 종료", connecting:"연결 중…", lines:"줄",
+    engineUp:"Docker {v} · {os}/{arch}", engineDown:"엔진에 연결 안 됨",
+    downTitle:"Docker 엔진이 꺼져 있습니다(또는 소켓에 접근할 수 없습니다).",
+    downHelp:"소켓: {s}. WSL에서 {cmd} 로 켜거나, 사용자가 docker 그룹에 속해 있는지 확인하세요.",
+    standalone:"단독 컨테이너", nContainers:"컨테이너 {n}개 · 실행 중 {r}", noMatch:"조건에 맞는 컨테이너가 없습니다.", noContainers:"컨테이너가 없습니다.",
+    confirmStop:"{n} 을(를) 정지할까요?", confirmRestart:"{n} 을(를) 재시작할까요?", done:"{a}: {n}", unchanged:"{n} 은(는) 이미 그 상태입니다",
+    repos:"Git 저장소", notFound:"확인 못 함", notFoundWhy:"아래 경로에서 상위로 올라가며 .git 을 찾지 못했습니다.", noPaths:"확인 못 함 — Compose 작업 디렉터리나 바인드 마운트가 없어 시작할 경로가 없습니다.",
+    root:"저장소", remote:"원격", noRemote:"(원격 없음)", branch:"브랜치", detached:"detached HEAD", head:"HEAD", changes:"작업 트리",
+    dirty:"변경 있음 ({n})", clean:"깨끗함", via:"찾은 경로", gitErr:"git 이 읽지 못함",
+    compose:"Compose", project:"프로젝트", service:"서비스", workdir:"작업 디렉터리", configFiles:"설정 파일",
+    paths:"검사한 경로", kind:"종류", path:"경로", inContainer:"→ 컨테이너", exists:"존재", repo:"저장소", none:"없음", yes:"예", no:"아니오", noAccess:"없음/접근 불가",
+    image:"이미지", imageLabels:"이미지 소스 라벨", noLabels:"이미지에 소스 관련 라벨이 없습니다.", tags:"태그", id:"ID", created:"생성",
+    started:"시작", finished:"종료", exit:"종료 코드", restarts:"재시작 횟수", mounts:"마운트", labels:"라벨", ports:"포트", noneShort:"—",
+    ago:"{t} 전", s:"{n}초", m:"{n}분", h:"{n}시간", d:"{n}일", loading:"불러오는 중…", refresh:"새로고침",
+  },
+};
+const params = new URLSearchParams(location.search);
+const LANG = (params.get("lang") || localStorage.getItem("wdv.lang") || (navigator.language || "en")).slice(0,2) === "ko" ? "ko" : "en";
+document.documentElement.lang = LANG;
+function t(k, v) { let s = (I18N[LANG][k] ?? I18N.en[k] ?? k); if (v) for (const [a,b] of Object.entries(v)) s = s.split("{"+a+"}").join(b); return s; }
+
+// tiny DOM helper: never uses innerHTML for data
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  if (attrs) for (const [k,v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : String(c));
+  return e;
+}
+const $ = (id) => document.getElementById(id);
+const ICON = {
+  start:'<svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg>',
+  stop:'<svg viewBox="0 0 16 16" fill="currentColor"><rect x="3.5" y="3.5" width="9" height="9" rx="1"/></svg>',
+  restart:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/></svg>',
+};
+function icon(name) { const s = document.createElement("span"); s.innerHTML = ICON[name]; return s.firstChild; } // static markup only
+
+// ---------- state ----------
+const S = {
+  list: [], stats: {}, engine: null, down: false,
+  sel: null, tab: "logs", collapsed: new Set(JSON.parse(localStorage.getItem("wdv.collapsed") || "[]")),
+  group: localStorage.getItem("wdv.group") !== "0", running: localStorage.getItem("wdv.running") === "1",
+  showStats: params.get("stats") === "1" || localStorage.getItem("wdv.stats") === "1",
+};
+function readHash() { const p = new URLSearchParams(location.hash.slice(1)); return { c: p.get("c"), tab: p.get("tab") }; }
+function writeHash() { const p = new URLSearchParams(); if (S.sel) { p.set("c", S.sel); p.set("tab", S.tab); } history.replaceState(null, "", location.pathname + location.search + (S.sel ? "#" + p : "")); }
+
+async function api(path, opts) {
+  const r = await fetch(path, Object.assign({ headers: { "X-WDV": "1" } }, opts));
+  let body = null; try { body = await r.json(); } catch (_) {}
+  if (!r.ok) { const e = new Error((body && body.error) || r.statusText); e.status = r.status; e.down = body && body.engineDown; throw e; }
+  return body;
+}
+function toast(msg) { const e = $("toast"); e.textContent = msg; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 2600); }
+
+// ---------- formatting ----------
+function rel(iso) {
+  if (!iso || iso.startsWith("0001")) return "";
+  const sec = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  const v = sec < 60 ? t("s",{n:Math.floor(sec)}) : sec < 3600 ? t("m",{n:Math.floor(sec/60)}) : sec < 86400 ? t("h",{n:Math.floor(sec/3600)}) : t("d",{n:Math.floor(sec/86400)});
+  return t("ago",{t:v});
+}
+function abs(iso) { if (!iso || iso.startsWith("0001")) return ""; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(); }
+function bytes(n) { if (n == null) return ""; const u = ["B","KiB","MiB","GiB","TiB"]; let i = 0; while (n >= 1024 && i < u.length-1) { n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + " " + u[i]; }
+function stateBadge(c) {
+  const map = { running:"b-ok", restarting:"b-warn", paused:"b-warn", dead:"b-bad", exited:"b-idle", created:"b-idle", removing:"b-warn" };
+  return h("span", { class: "badge " + (map[c.state] || "b-idle") }, c.state);
+}
+function healthBadge(hs) {
+  if (!hs || hs === "none") return null;
+  return h("span", { class: "badge " + (hs === "healthy" ? "b-ok" : hs === "unhealthy" ? "b-bad" : "b-warn") }, hs);
+}
+function portsCell(ps) {
+  const wrap = h("div", { class: "ports" });
+  for (const p of ps || []) {
+    if (p.public) {
+      const host = (p.ip && p.ip !== "0.0.0.0" && p.ip !== "::") ? p.ip : "localhost";
+      const label = `${p.public}→${p.private}` + (p.type !== "tcp" ? "/" + p.type : "");
+      if (p.type === "tcp") wrap.append(h("a", { href: `http://${host.includes(":") ? "[" + host + "]" : host}:${p.public}`, target: "_blank", rel: "noopener noreferrer", title: (p.ip || "") + ":" + p.public }, label));
+      else wrap.append(h("span", null, label));
+    } else wrap.append(h("span", { class: "muted" }, `${p.private}/${p.type}`));
+  }
+  return wrap;
+}
+function startedText(c) {
+  if (c.state === "running" || c.state === "restarting" || c.state === "paused") return rel(c.startedAt);
+  if (c.finishedAt && !c.finishedAt.startsWith("0001")) return (LANG === "ko" ? "종료 " : "exited ") + rel(c.finishedAt);
+  return "";
+}
+
+// ---------- list ----------
+function matches(c, q) {
+  if (!q) return true;
+  const hay = [c.name, c.image, c.state, c.status, c.compose && c.compose.project, c.compose && c.compose.service].join(" ").toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+function actionButtons(c, compact) {
+  const run = c.state === "running" || c.state === "restarting" || c.state === "paused";
+  const mk = (a, disabled) => compact
+    ? h("button", { class: "ib", title: t(a), disabled, onclick: (ev) => { ev.stopPropagation(); act(c, a); } }, icon(a))
+    : null;
+  return [mk("start", run), mk("stop", !run), mk("restart", !run)];
+}
+function row(c) {
+  const st = c.stats || S.stats[c.id];
+  const tr = h("tr", { class: "row" + (S.sel === c.name ? " sel" : ""), "data-name": c.name, onclick: () => select(c.name) },
+    h("td", null, h("div", { class: "name" }, c.name), c.compose && c.compose.service ? h("div", { class: "svc" }, c.compose.service) : null),
+    h("td", null, h("div", { class: "img", title: c.imageId }, c.image)),
+    h("td", null, h("span", { class: "st s-" + c.state }, h("span", { class: "sdot" }), stateBadge(c), healthBadge(c.health)), h("div", { class: "svc" }, c.status)),
+    h("td", { title: abs(c.startedAt) }, startedText(c)),
+    h("td", null, portsCell(c.ports)),
+    h("td", { class: "num c-stats" }, st ? (st.cpu < 0 ? "…" : st.cpu.toFixed(1) + "%") : ""),
+    h("td", { class: "num c-stats", title: st && st.memLimit ? bytes(st.memLimit) : "" }, st ? bytes(st.mem) : ""),
+    h("td", { class: "acts" }, actionButtons(c, true)),
+  );
+  return tr;
+}
+function renderList() {
+  const q = $("q").value.trim();
+  const all = S.list;
+  const vis = all.filter(c => matches(c, q) && (!S.running || c.state === "running"));
+  const tb = $("rows"); tb.replaceChildren();
+  document.querySelectorAll(".c-stats").forEach(e => e.style.display = S.showStats ? "" : "none");
+  $("count").textContent = S.down ? "" : t("nContainers", { n: all.length, r: all.filter(c => c.state === "running").length });
+  if (!vis.length) { $("empty").style.display = S.down ? "none" : ""; $("empty").textContent = all.length ? t("noMatch") : t("noContainers"); }
+  else $("empty").style.display = "none";
+  const cols = S.showStats ? 8 : 6;
+  if (!S.group) { for (const c of vis) tb.append(row(c)); }
+  else {
+    const groups = new Map();
+    for (const c of vis) { const k = c.compose ? c.compose.project : ""; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
+    const keys = [...groups.keys()].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
+    for (const k of keys) {
+      const cs = groups.get(k), open = !S.collapsed.has(k);
+      const run = cs.filter(c => c.state === "running").length;
+      const wd = k && cs[0].compose.workingDir;
+      tb.append(h("tr", { class: "grp", onclick: () => { open ? S.collapsed.add(k) : S.collapsed.delete(k); localStorage.setItem("wdv.collapsed", JSON.stringify([...S.collapsed])); renderList(); } },
+        h("td", { colspan: cols + 2 }, h("span", { class: "caret" }, open ? "▾" : "▸"), k || t("standalone"),
+          h("span", { class: "sub muted" }, `${run}/${cs.length}`), wd ? h("span", { class: "sub muted mono" }, wd) : null)));
+      if (open) for (const c of cs) tb.append(row(c));
+    }
+  }
+}
+async function poll() {
+  clearTimeout(poll.t);
+  if (!document.hidden) {
+    try {
+      S.list = await api("/api/containers");
+      if (S.down) { S.down = false; loadEngine(); }
+      $("banner").style.display = "none";
+    } catch (e) {
+      if (e.down) { S.down = true; S.list = []; showDown(e.message); }
+    }
+    renderList(); renderHeader();
+  }
+  poll.t = setTimeout(poll, S.down ? 5000 : 4000);
+}
+async function pollStats() {
+  clearTimeout(pollStats.t);
+  if (S.showStats && !document.hidden && !S.down) {
+    try { S.stats = await api("/api/stats"); renderList(); } catch (_) {}
+  }
+  pollStats.t = setTimeout(pollStats, 5000);
+}
+async function loadEngine() {
+  try { S.engine = await api("/api/engine"); } catch (e) { S.engine = { up: false, error: e.message }; }
+  const el = $("engine");
+  el.className = "pill " + (S.engine.up ? "up" : "down");
+  $("engineText").textContent = S.engine.up ? t("engineUp", { v: S.engine.version, os: S.engine.os, arch: S.engine.arch }) : t("engineDown");
+  el.title = S.engine.up ? `API ${S.engine.apiVersion} · ${S.engine.socket}` : (S.engine.error || "");
+  if (!S.engine.up) showDown(S.engine.error);
+}
+function showDown(msg) {
+  const b = $("banner"); b.style.display = "block";
+  const sock = (S.engine && S.engine.socket) || "/var/run/docker.sock";
+  const parts = (I18N[LANG].downHelp).split(/(\{s\}|\{cmd\})/).map(p => p === "{s}" ? h("code", null, sock) : p === "{cmd}" ? h("code", null, "sudo service docker start") : p);
+  b.replaceChildren(h("b", null, t("downTitle")), h("div", null, parts), msg ? h("div", { class: "muted mono" }, msg) : null);
+  $("engine").className = "pill down"; $("engineText").textContent = t("engineDown");
+}
+
+// ---------- detail ----------
+function current() { return S.list.find(c => c.name === S.sel || c.id === S.sel); }
+function select(name, tab) {
+  const changed = S.sel !== name;
+  S.sel = name; if (tab) S.tab = tab;
+  document.body.classList.toggle("has-detail", !!name);
+  writeHash(); renderList();
+  if (!name) { closeLogs(); return; }
+  renderHeader();
+  if (changed) { srcLoaded = null; if (S.tab === "logs") openLogs(); else closeLogs(); }
+  showTab(S.tab, changed);
+}
+function renderHeader() {
+  const c = current(); if (!S.sel) return;
+  $("dName").textContent = S.sel;
+  const st = $("dState"); st.className = "st s-" + (c ? c.state : "dead"); st.replaceChildren(h("span", { class: "sdot" }), c ? stateBadge(c) : null, c ? healthBadge(c.health) : null);
+  const run = c && (c.state === "running" || c.state === "restarting" || c.state === "paused");
+  $("bStart").disabled = !c || run; $("bStop").disabled = !c || !run; $("bRestart").disabled = !c || !run;
+  if (S.tab === "info") renderInfo();
+}
+function showTab(tab, force) {
+  const prev = S.tab; S.tab = tab; writeHash();
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "p-" + tab));
+  if (tab === "logs" && (force || prev !== "logs") && !es) openLogs();
+  if (tab !== "logs") closeLogs();
+  if (tab === "source" && (force || srcLoaded !== S.sel)) loadSource();
+  if (tab === "info") renderInfo();
+}
+async function act(c, a) {
+  if (a === "stop" && !confirm(t("confirmStop", { n: c.name }))) return;
+  if (a === "restart" && !confirm(t("confirmRestart", { n: c.name }))) return;
+  try {
+    const r = await api(`/api/containers/${encodeURIComponent(c.id)}/${a}`, { method: "POST" });
+    toast(r.changed ? t("done", { a: t(a), n: c.name }) : t("unchanged", { n: c.name }));
+  } catch (e) { toast(e.message); }
+  await poll();
+  if (S.sel === c.name && S.tab === "logs" && a !== "stop") openLogs(); // reattach follow after (re)start
+}
+
+// ---------- logs ----------
+let es = null, logLines = [], shown = 0;
+const MAX_LINES = 20000;
+function closeLogs() { if (es) { es.close(); es = null; } setLive(""); }
+function setLive(state) {
+  const el = $("lLive"); el.className = "live" + (state === "live" ? " on" : "");
+  el.lastChild.textContent = state === "live" ? t("live") : state === "end" ? t("ended") : state === "conn" ? t("connecting") : "";
+}
+function openLogs() {
+  closeLogs();
+  const c = current(); if (!c) return;
+  logLines = []; shown = 0; $("logs").replaceChildren();
+  const follow = $("lFollow").checked;
+  const url = `/api/containers/${encodeURIComponent(c.id)}/logs?tail=${encodeURIComponent($("lTail").value)}&follow=${follow ? 1 : 0}`;
+  setLive("conn");
+  const src = new EventSource(url); es = src;
+  src.addEventListener("meta", () => setLive(follow ? "live" : ""));
+  src.onmessage = (ev) => { if (es === src) appendLines(JSON.parse(ev.data)); };
+  src.addEventListener("end", (ev) => {
+    if (es !== src) return;
+    src.close(); es = null; setLive(follow ? "end" : "");
+    if (follow && ev.data && ev.data !== "eof") $("logs").append(h("div", { class: "sys" }, ev.data));
+  });
+  src.onerror = () => { if (es === src && src.readyState === EventSource.CLOSED) { es = null; setLive("end"); } };
+}
+function lineEl(l, re) {
+  const d = h("div", { class: "l" + (l[0] === 2 ? " e" : "") });
+  if (l[1]) d.append(h("span", { class: "ts", title: l[1] }, fmtTs(l[1])));
+  const text = l[2];
+  if (!re) d.append(text);
+  else { let last = 0; text.replace(re, (m, i) => { d.append(text.slice(last, i), h("mark", null, m)); last = i + m.length; return m; }); d.append(text.slice(last)); }
+  return d;
+}
+function fmtTs(ts) {
+  const d = new Date(ts); if (isNaN(d)) return ts;
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(),3)}`;
+}
+function filterRe() {
+  const f = $("lFilter").value; if (!f) return null;
+  return new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+}
+function appendLines(batch) {
+  const box = $("logs"), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  const re = filterRe(), frag = document.createDocumentFragment();
+  for (const l of batch) {
+    logLines.push(l);
+    if (!re || l[2].search(re) >= 0) { frag.append(lineEl(l, re)); shown++; }
+    if (re) re.lastIndex = 0;
+  }
+  box.append(frag);
+  if (logLines.length > MAX_LINES) { const drop = logLines.length - MAX_LINES; logLines.splice(0, drop); trimDom(); }
+  updateCount();
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+function trimDom() { const box = $("logs"); while (box.childElementCount > MAX_LINES) { box.firstElementChild.remove(); shown--; } }
+function rerenderLogs() {
+  const re = filterRe(), box = $("logs"), frag = document.createDocumentFragment(); shown = 0;
+  for (const l of logLines) { if (!re || l[2].search(re) >= 0) { frag.append(lineEl(l, re)); shown++; } if (re) re.lastIndex = 0; }
+  box.replaceChildren(frag); box.scrollTop = box.scrollHeight; updateCount();
+}
+function updateCount() { $("lCount").textContent = $("lFilter").value ? `${shown} / ${logLines.length} ${t("lines")}` : `${logLines.length} ${t("lines")}`; }
+
+// ---------- source ----------
+let srcLoaded = null;
+const KIND = { "compose.working_dir": "compose working_dir", "compose.config_file": "compose config_file", "bind": "bind mount" };
+function kv(rows) { const g = h("div", { class: "kv" }); for (const [k, v] of rows) if (v != null && v !== "") g.append(h("div", { class: "k" }, k), h("div", { class: "v" }, v)); return g; }
+async function loadSource() {
+  const c = current(); const body = $("srcBody"); if (!c) return;
+  const name = S.sel; srcLoaded = name;
+  body.replaceChildren(h("div", { class: "muted" }, t("loading")));
+  let s;
+  try { s = await api(`/api/containers/${encodeURIComponent(c.id)}/source`); }
+  catch (e) { body.replaceChildren(h("div", { class: "unk" }, e.message)); return; }
+  if (S.sel !== name) return;
+  const out = [];
+  // repositories
+  const repoSec = h("div", { class: "sec" }, h("h3", null, t("repos")), h("button", { class: "btn", style: "float:right;margin-top:-28px", onclick: loadSource }, t("refresh")));
+  if (!s.repos.length) {
+    repoSec.append(h("div", { class: "card" }, h("span", { class: "unk" }, t("notFound")), " — ", s.candidates.length ? t("notFoundWhy") : t("noPaths").replace(/^[^—]*— /, "")));
+  }
+  for (const r of s.repos) {
+    if (!r.ok) { repoSec.append(h("div", { class: "card" }, kv([[t("root"), h("span", { class: "mono" }, r.root)], [t("notFound"), h("span", { class: "unk" }, t("gitErr") + ": " + r.error)]]))); continue; }
+    const dirty = r.dirty == null ? h("span", { class: "unk" }, t("notFound")) : r.dirty ? h("span", { class: "badge b-warn" }, t("dirty", { n: r.changes })) : h("span", { class: "badge b-ok" }, t("clean"));
+    repoSec.append(h("div", { class: "card" }, kv([
+      [t("root"), h("span", { class: "mono" }, r.root)],
+      [t("remote"), r.remotes.length ? h("div", null, r.remotes.map(x => h("div", { class: "mono" }, h("span", { class: "chip" }, x.name), x.url))) : h("span", { class: "muted" }, t("noRemote"))],
+      [t("branch"), r.detached ? h("span", { class: "badge b-warn" }, t("detached")) : h("span", { class: "mono" }, r.branch)],
+      [t("head"), r.head ? h("span", null, h("span", { class: "mono" }, r.head), " ", r.subject, " ", h("span", { class: "muted" }, "(" + abs(r.date) + ")")) : h("span", { class: "unk" }, t("notFound"))],
+      [t("changes"), dirty],
+      [t("via"), h("span", null, r.sources.map(k => h("span", { class: "chip" }, KIND[k] || k)))],
+    ])));
+  }
+  out.push(repoSec);
+  // compose
+  if (s.compose) out.push(h("div", { class: "sec" }, h("h3", null, t("compose")), h("div", { class: "card" }, kv([
+    [t("project"), s.compose.project], [t("service"), s.compose.service],
+    [t("workdir"), h("span", { class: "mono" }, s.compose.workingDir || "")],
+    [t("configFiles"), h("div", null, (s.compose.configFiles || []).map(f => h("div", { class: "mono" }, f)))],
+  ]))));
+  // candidates
+  if (s.candidates.length) {
+    const tb = h("tbody");
+    for (const cd of s.candidates) tb.append(h("tr", null,
+      h("td", null, h("span", { class: "chip" }, KIND[cd.kind] || cd.kind)),
+      h("td", { class: "mono" }, cd.path, cd.destination ? h("div", { class: "muted" }, t("inContainer") + " " + cd.destination) : null),
+      h("td", null, cd.exists ? t("yes") : h("span", { class: "unk" }, t("noAccess"))),
+      h("td", { class: "mono" }, cd.repo || h("span", { class: "muted" }, t("none")))));
+    out.push(h("div", { class: "sec" }, h("h3", null, t("paths")), h("div", { class: "card", style: "padding:0;overflow:auto" },
+      h("table", { class: "mini" }, h("thead", null, h("tr", null, h("th", null, t("kind")), h("th", null, t("path")), h("th", null, t("exists")), h("th", null, t("repo")))), tb))));
+  }
+  // image labels
+  const im = s.image;
+  const labs = im ? Object.entries(im.labels) : [];
+  out.push(h("div", { class: "sec" }, h("h3", null, t("imageLabels")), h("div", { class: "card" },
+    im ? kv([[t("image"), h("span", { class: "mono" }, im.name)], [t("id"), h("span", { class: "mono" }, im.id.replace("sha256:", "").slice(0, 12))], [t("tags"), im.tags.join(", ")], [t("created"), abs(im.created)]])
+       : h("span", { class: "unk" }, s.imageError || t("notFound")),
+    h("div", { style: "margin-top:8px" }, labs.length ? kv(labs.map(([k, v]) => [k, h("span", { class: "mono" }, v)])) : h("span", { class: "muted" }, t("noLabels"))))));
+  body.replaceChildren(...out);
+}
+
+// ---------- info ----------
+function renderInfo() {
+  const c = current(); const body = $("infoBody"); if (!c) { body.replaceChildren(); return; }
+  const labels = Object.entries(c.labels || {}).sort();
+  body.replaceChildren(
+    h("div", { class: "sec" }, h("div", { class: "card" }, kv([
+      [t("id"), h("span", { class: "mono" }, c.id.slice(0, 12))], [t("image"), h("span", { class: "mono" }, c.image)],
+      [t("colStatus"), c.status], [t("created"), abs(new Date(c.created * 1000).toISOString())],
+      [t("started"), abs(c.startedAt)], [t("finished"), c.state !== "running" ? abs(c.finishedAt) : ""],
+      [t("exit"), c.state !== "running" ? String(c.exitCode) : ""], [t("restarts"), String(c.restarts)],
+      [t("ports"), c.ports.length ? portsCell(c.ports) : t("noneShort")],
+    ]))),
+    h("div", { class: "sec" }, h("h3", null, t("labels") + ` (${labels.length})`), h("div", { class: "card" },
+      labels.length ? kv(labels.map(([k, v]) => [h("span", { class: "mono" }, k), h("span", { class: "mono" }, v)])) : t("noneShort"))),
+  );
+}
+
+// ---------- wire up ----------
+document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+$("q").placeholder = t("search"); $("lFilter").placeholder = t("filterLogs");
+$("lTail").querySelector("option[value=all]").textContent = t("all");
+for (const a of ["start", "stop", "restart"]) { const b = $("b" + a[0].toUpperCase() + a.slice(1)); b.append(icon(a), t(a)); b.onclick = () => { const c = current(); if (c) act(c, a); }; }
+$("bClose").onclick = () => select(null);
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+$("q").oninput = renderList;
+$("optGroup").checked = S.group; $("optGroup").onchange = e => { S.group = e.target.checked; localStorage.setItem("wdv.group", S.group ? "1" : "0"); renderList(); };
+$("optRunning").checked = S.running; $("optRunning").onchange = e => { S.running = e.target.checked; localStorage.setItem("wdv.running", S.running ? "1" : "0"); renderList(); };
+$("optStats").checked = S.showStats; $("optStats").onchange = e => { S.showStats = e.target.checked; localStorage.setItem("wdv.stats", S.showStats ? "1" : "0"); renderList(); pollStats(); };
+$("lTs").checked = localStorage.getItem("wdv.ts") === "1" || params.get("ts") === "1"; $("logs").classList.toggle("showts", $("lTs").checked);
+$("lTs").onchange = e => { $("logs").classList.toggle("showts", e.target.checked); localStorage.setItem("wdv.ts", e.target.checked ? "1" : "0"); };
+$("lWrap").onchange = e => $("logs").classList.toggle("wrap", e.target.checked);
+$("lFollow").onchange = openLogs; $("lTail").onchange = openLogs;
+$("lFilter").oninput = () => { clearTimeout(rerenderLogs.t); rerenderLogs.t = setTimeout(rerenderLogs, 120); };
+$("lBottom").onclick = () => { const b = $("logs"); b.scrollTop = b.scrollHeight; };
+$("lClear").onclick = () => { logLines = []; shown = 0; $("logs").replaceChildren(); updateCount(); };
+if (params.get("q")) $("q").value = params.get("q");
+if (params.get("lf")) $("lFilter").value = params.get("lf");
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); pollStats(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.sel && document.activeElement.tagName !== "INPUT") select(null); });
+
+(async () => {
+  await loadEngine();
+  await poll();
+  pollStats();
+  const hs = readHash();
+  if (hs.c) select(hs.c, hs.tab || "logs");
+})();
+</script>
+</body>
+</html>

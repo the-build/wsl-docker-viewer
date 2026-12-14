@@ -1,0 +1,33 @@
+# Demo project used for the screenshots and for trying the viewer.
+#   cd examples/demo
+#   DEMO_REVISION=$(git rev-parse HEAD) docker compose up -d --build
+#   docker compose down        # when finished
+name: wdv-demo
+services:
+  web:
+    build:
+      context: ./web
+      args:
+        REVISION: ${DEMO_REVISION:-unknown}
+    image: wdv-demo-web:latest
+    command: ["httpd", "-f", "-v", "-p", "8080", "-h", "/www"]
+    ports: ["127.0.0.1:18080:8080"]
+    volumes: ["./web/site:/www:ro"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+  worker:
+    image: busybox:1.37
+    command:
+      - sh
+      - -c
+      - |
+        i=0
+        while true; do
+          i=$$((i+1))
+          echo "tick $$i: processed job $$i"
+          if [ $$((i % 5)) -eq 0 ]; then echo "warn: job $$i took longer than expected" >&2; fi
+          sleep 2
+        done
+    volumes: ["./data:/data"]
